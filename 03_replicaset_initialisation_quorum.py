@@ -6,6 +6,8 @@ Déploie localement les 3 instances décrites dans la présentation :
 - Arbitre neutre (ARBITER, port 30000, 0 Mo de données) -> servers/arbitre_site_neutre_30000
 """
 
+import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -16,7 +18,7 @@ from pymongo.errors import OperationFailure
 
 ROOT_DIR = Path(__file__).resolve().parent
 SERVERS_DIR = ROOT_DIR / "servers"
-MONGOD_LOCAL = Path(r"C:\Appz\01_Data_et_Dev\MongoDB-windows\bin\mongod.exe")
+MONGOD_LOCAL = Path(r"C:\Appz\01_Data\MongoDB-windows\bin\mongod.exe")
 
 NODES = [
     {
@@ -44,26 +46,52 @@ NODES = [
 
 
 def trouver_mongod() -> str:
-    """Localise `mongod.exe` (chemin local ou PATH système)."""
+    """Localise `mongod.exe` (`MONGODB_BIN_DIR`, version portable locale ou PATH)."""
+    env_dir = os.getenv("MONGODB_BIN_DIR")
+    if env_dir:
+        candidat = Path(env_dir) / "mongod.exe"
+        if candidat.exists():
+            return str(candidat)
     if MONGOD_LOCAL.exists():
         return str(MONGOD_LOCAL)
     dans_path = shutil.which("mongod")
     if dans_path:
         return dans_path
     raise FileNotFoundError(
-        f"Binaire mongod introuvable ({MONGOD_LOCAL} ou dans PATH)."
+        f"Binaire mongod introuvable ({MONGOD_LOCAL}, MONGODB_BIN_DIR ou PATH)."
     )
 
 
 def liberer_port(port: int) -> None:
-    """Arrête un éventuel processus écoutant déjà sur le port cible."""
+    """Arrête proprement (ou force si bloqué) toute instance écoutant sur `port`."""
+    try:
+        MongoClient(
+            f"mongodb://127.0.0.1:{port}/?directConnection=true",
+            serverSelectionTimeoutMS=500,
+        ).admin.command("shutdown", force=True)
+        time.sleep(0.5)
+    except Exception:
+        pass
+
     if sys.platform != "win32":
         return
-    cmd = (
-        f'Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | '
-        'ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }'
+
+    res = subprocess.run(
+        ["netstat", "-ano", "-p", "TCP"],
+        capture_output=True,
+        encoding="ascii",
+        errors="ignore",
     )
-    subprocess.run(["powershell", "-Command", cmd], capture_output=True)
+    for line in (res.stdout or "").splitlines():
+        parts = line.split()
+        if (
+            len(parts) >= 5
+            and parts[0].upper() == "TCP"
+            and parts[1].rsplit(":", 1)[-1] == str(port)
+            and parts[2] in {"0.0.0.0:0", "[::]:0", "*:*"}
+            and parts[-1].isdigit()
+        ):
+            subprocess.run(["taskkill", "/F", "/PID", parts[-1]], capture_output=True)
 
 
 def attendre_port(port: int, timeout: int = 20) -> None:
@@ -100,7 +128,19 @@ def attendre_primaire(port: int, timeout: int = 20) -> None:
 
 
 def main() -> None:
-    """Démarre les 3 nœuds et initialise le ReplicaSet `rs0`."""
+    """Démarre les 3 nœuds et initialise le ReplicaSet `rs0` (ou les arrête)."""
+    parser = argparse.ArgumentParser(description="Initialisation du ReplicaSet rs0")
+    parser.add_argument(
+        "--stop",
+        action="store_true",
+        help="Arrête les 3 nœuds du ReplicaSet (ports 27018, 27019, 30000).",
+    )
+    if parser.parse_args().stop:
+        for n in NODES:
+            liberer_port(n["port"])
+        print("✓ Instances du ReplicaSet arrêtées.")
+        return
+
     mongod_bin = trouver_mongod()
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
 

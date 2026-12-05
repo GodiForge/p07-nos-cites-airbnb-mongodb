@@ -38,11 +38,23 @@ def couper_noeud(port: int) -> None:
     """Simule une panne matérielle en arrêtant le processus écoutant sur `port`."""
     if sys.platform != "win32":
         raise NotImplementedError("Arrêt automatique implémenté pour Windows.")
-    cmd = (
-        f'Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | '
-        'ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }'
+
+    res = subprocess.run(
+        ["netstat", "-ano", "-p", "TCP"],
+        capture_output=True,
+        encoding="ascii",
+        errors="ignore",
     )
-    subprocess.run(["powershell", "-Command", cmd], check=False)
+    for line in (res.stdout or "").splitlines():
+        parts = line.split()
+        if (
+            len(parts) >= 5
+            and parts[0].upper() == "TCP"
+            and parts[1].rsplit(":", 1)[-1] == str(port)
+            and parts[2] in {"0.0.0.0:0", "[::]:0", "*:*"}
+            and parts[-1].isdigit()
+        ):
+            subprocess.run(["taskkill", "/F", "/PID", parts[-1]], capture_output=True)
 
 
 def attendre_promotion_primaire(port: int, timeout: int = 15) -> bool:

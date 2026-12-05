@@ -11,6 +11,8 @@ vers Paris ou Lyon sans diffusion générale (scatter-gather) tout en évitant l
 jumbo chunks.
 """
 
+import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -23,32 +25,61 @@ from pymongo.errors import OperationFailure
 
 ROOT_DIR = Path(__file__).resolve().parent
 SERVERS_SHARDING = ROOT_DIR / "servers" / "sharding"
-BIN_LOCAL = Path(r"C:\Appz\01_Data_et_Dev\MongoDB-windows\bin")
+BIN_LOCAL = Path(r"C:\Appz\01_Data\MongoDB-windows\bin")
 
 PORTS_SHARDING = [27019, 27031, 27032, 27017]
 
 
 def trouver_binaire(nom: str) -> str:
-    """Localise un binaire MongoDB (`mongod` ou `mongos`)."""
+    """Localise un binaire MongoDB (`MONGODB_BIN_DIR`, portable locale ou PATH)."""
+    env_dir = os.getenv("MONGODB_BIN_DIR")
+    if env_dir:
+        candidat = Path(env_dir) / f"{nom}.exe"
+        if candidat.exists():
+            return str(candidat)
     local_exe = BIN_LOCAL / f"{nom}.exe"
     if local_exe.exists():
         return str(local_exe)
     dans_path = shutil.which(nom)
     if dans_path:
         return dans_path
-    raise FileNotFoundError(f"Binaire '{nom}' introuvable ({local_exe} ou PATH).")
+    raise FileNotFoundError(
+        f"Binaire '{nom}' introuvable ({local_exe}, MONGODB_BIN_DIR ou PATH)."
+    )
 
 
 def liberer_ports() -> None:
-    """Libère les ports utilisés par le cluster de sharding."""
+    """Arrête proprement (ou force si bloqué) les instances du cluster de sharding."""
+    for port in PORTS_SHARDING:
+        try:
+            MongoClient(
+                f"mongodb://127.0.0.1:{port}/?directConnection=true",
+                serverSelectionTimeoutMS=500,
+            ).admin.command("shutdown", force=True)
+            time.sleep(0.3)
+        except Exception:
+            pass
+
     if sys.platform != "win32":
         return
-    for port in PORTS_SHARDING:
-        cmd = (
-            f'Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | '
-            'ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }'
-        )
-        subprocess.run(["powershell", "-Command", cmd], capture_output=True)
+
+    res = subprocess.run(
+        ["netstat", "-ano", "-p", "TCP"],
+        capture_output=True,
+        encoding="ascii",
+        errors="ignore",
+    )
+    ports_str = {str(p) for p in PORTS_SHARDING}
+    for line in (res.stdout or "").splitlines():
+        parts = line.split()
+        if (
+            len(parts) >= 5
+            and parts[0].upper() == "TCP"
+            and parts[1].rsplit(":", 1)[-1] in ports_str
+            and parts[2] in {"0.0.0.0:0", "[::]:0", "*:*"}
+            and parts[-1].isdigit()
+        ):
+            subprocess.run(["taskkill", "/F", "/PID", parts[-1]], capture_output=True)
 
 
 def demarrer_processus(cmd: list[str]) -> subprocess.Popen:
@@ -99,6 +130,17 @@ def init_replicaset_si_besoin(port: int, config: dict) -> None:
 
 def main() -> None:
     """Déploie le Config Server, les 2 Shards, le routeur mongos et les zones."""
+    parser = argparse.ArgumentParser(description="Cluster Sharding géographique NosCités")
+    parser.add_argument(
+        "--stop",
+        action="store_true",
+        help="Arrête le routeur mongos, le Config Server et les 2 shards.",
+    )
+    if parser.parse_args().stop:
+        liberer_ports()
+        print("✓ Cluster de sharding arrêté.")
+        return
+
     mongod_bin = trouver_binaire("mongod")
     mongos_bin = trouver_binaire("mongos")
 

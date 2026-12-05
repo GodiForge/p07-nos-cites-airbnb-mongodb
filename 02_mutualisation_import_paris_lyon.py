@@ -5,13 +5,14 @@ dossier `data/` dans la collection unique `noscites.logements` en ajoutant le
 champ discriminant `ville` ("Paris" | "Lyon").
 """
 
+import argparse
 import os
 from pathlib import Path
 import pandas as pd
 from pymongo import MongoClient
 
 # Sélecteur : "SOLO" (port 27017 ou mongos) ou "REPLICASET" (auto-failover 27018/27019)
-MODE = os.getenv("NOSCITES_MODE", "SOLO").upper()
+DEFAULT_MODE = os.getenv("NOSCITES_MODE", "SOLO").upper()
 URIS = {
     "SOLO": "mongodb://127.0.0.1:27017/",
     "REPLICASET": "mongodb://127.0.0.1:27018,127.0.0.1:27019/?replicaSet=rs0",
@@ -52,13 +53,19 @@ def importer_ville(
 
 def main() -> None:
     """Réinitialise `noscites.logements` puis importe Paris et Lyon."""
-    if MODE not in URIS:
-        raise ValueError(f"MODE invalide : {MODE!r} (attendu : SOLO ou REPLICASET)")
+    parser = argparse.ArgumentParser(description="Import unifié Paris + Lyon")
+    parser.add_argument(
+        "--mode",
+        choices=["SOLO", "REPLICASET"],
+        default=DEFAULT_MODE if DEFAULT_MODE in URIS else "SOLO",
+        help="Mode de connexion MongoDB (SOLO = 27017, REPLICASET = rs0).",
+    )
+    mode = parser.parse_args().mode
 
-    client = MongoClient(URIS[MODE], serverSelectionTimeoutMS=5000)
+    client = MongoClient(URIS[mode], serverSelectionTimeoutMS=5000)
     collection = client["noscites"]["logements"]
 
-    print(f"--- 1. RÉINITIALISATION [{MODE}] ---")
+    print(f"--- 1. RÉINITIALISATION [{mode}] ---")
     collection.drop()
     print("✓ Ancienne collection 'noscites.logements' supprimée.")
 
@@ -71,7 +78,7 @@ def main() -> None:
     lyon = collection.count_documents({"ville": "Lyon"})
 
     print("\n" + "=" * 55)
-    print(f"BILAN FINAL [{MODE}] - COLLECTION 'noscites.logements'")
+    print(f"BILAN FINAL [{mode}] - COLLECTION 'noscites.logements'")
     print("=" * 55)
     print(f"Total logements : {total}")
     print(f" - Dont Paris   : {paris}")

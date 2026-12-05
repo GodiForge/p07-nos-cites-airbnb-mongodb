@@ -299,23 +299,24 @@ p07-nos-cites-airbnb-mongodb/
 
 ## 8. Guide Complet pas-à-pas (Commandes de A à Z)
 
-### A. Prérequis & Installation de l'environnement Python
+### A. Prérequis & Installation de l'environnement
 
 - **Python 3.11+**
-- **MongoDB Community Server** (`mongod`, `mongos`, `mongosh`, `mongoimport`) installé et accessible dans le `PATH` (ou dans `C:\Appz\01_Data_et_Dev\MongoDB-windows\bin`)
+- **MongoDB Community Server** (`mongod`, `mongos`), **MongoDB Shell** (`mongosh`) et **Database Tools** (`mongoimport`) :
+  - **Installation normale :** installez MongoDB Community Server (MSI) + Database Tools + `mongosh` et assurez-vous que leur dossier `bin` est présent dans le `PATH` système.
+  - **Version portable (ZIP, utilisée ici) :** si MongoDB n'est pas installé sur votre poste, téléchargez la **version portable (ZIP)** de MongoDB Community Server (ainsi que `mongosh` et *Database Tools*) sur le site officiel de MongoDB et extrayez-la dans un dossier dédié (ici : `C:\Appz\01_Data\MongoDB-windows\bin`). Les scripts `03_` et `05_` détectent automatiquement `C:\Appz\01_Data\MongoDB-windows\bin`, la variable d'environnement `MONGODB_BIN_DIR` ou le `PATH` système.
 
-```powershell
+```bash
 # 1. Cloner le dépôt et entrer dans le dossier
 git clone <url-du-repo>
 cd p07-nos-cites-airbnb-mongodb
 
-# 2. Créer et activer l'environnement virtuel (Windows PowerShell)
+# 2. Créer l'environnement virtuel et installer les dépendances Python
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-
-# 3. Installer les dépendances Python
-pip install pymongo pandas polars
+.venv\Scripts\python -m pip install pymongo pandas polars
 ```
+
+*(Sous Linux/macOS, utilisez `.venv/bin/python` ; sinon activez d'abord `.venv` avec `.venv\Scripts\activate` sous Windows ou `source .venv/bin/activate` sous Linux/macOS pour lancer directement `python`.)*
 
 ---
 
@@ -329,11 +330,10 @@ Les fichiers bruts (`> 100 Mo`) ne sont pas versionnés sur GitHub. Télécharge
 | **Annonces Lyon** | `data/listings_Lyon.csv` | [listings_Lyon (1).csv](<https://s3.eu-west-1.amazonaws.com/course.oc-static.com/projects/922_Data+Engineer/922_P7/listings_Lyon+(1).csv>) |
 | **Dictionnaire des données** | *(documentation)* | [Data Dictionary (1).xlsx](<https://s3.eu-west-1.amazonaws.com/course.oc-static.com/projects/922_Data+Engineer/922_P7/Data+Dictionary+(1).xlsx>) |
 
-**Téléchargement direct en PowerShell :**
+**Téléchargement direct en Python :**
 
-```powershell
-Invoke-WebRequest "https://s3.eu-west-1.amazonaws.com/course.oc-static.com/projects/922_Data+Engineer/922_P7/listings_Paris+(1).csv" -OutFile "data\listings_Paris.csv"
-Invoke-WebRequest "https://s3.eu-west-1.amazonaws.com/course.oc-static.com/projects/922_Data+Engineer/922_P7/listings_Lyon+(1).csv" -OutFile "data\listings_Lyon.csv"
+```bash
+python -c "import urllib.request; urllib.request.urlretrieve('https://s3.eu-west-1.amazonaws.com/course.oc-static.com/projects/922_Data+Engineer/922_P7/listings_Paris+(1).csv', 'data/listings_Paris.csv'); urllib.request.urlretrieve('https://s3.eu-west-1.amazonaws.com/course.oc-static.com/projects/922_Data+Engineer/922_P7/listings_Lyon+(1).csv', 'data/listings_Lyon.csv')"
 ```
 
 ---
@@ -342,17 +342,17 @@ Invoke-WebRequest "https://s3.eu-west-1.amazonaws.com/course.oc-static.com/proje
 
 *(Optionnel si tu souhaites uniquement tester Polars sur CSV : passe directement à l'étape D.)*
 
-```powershell
-# 1. Créer un dossier temporaire et démarrer un serveur MongoDB solo sur le port 27017
-New-Item -ItemType Directory -Path "servers\solo_27017" -Force | Out-Null
-mongod --port 27017 --dbpath "servers\solo_27017" --bind_ip 127.0.0.1
+```bash
+# 1. Créer le dossier de travail et démarrer un serveur MongoDB solo sur le port 27017
+python -c "from pathlib import Path; Path('servers/solo_27017').mkdir(parents=True, exist_ok=True)"
+C:\Appz\01_Data\MongoDB-windows\bin\mongod.exe --port 27017 --dbpath servers/solo_27017 --bind_ip 127.0.0.1
 ```
 
-Dans un **second terminal** :
+Dans un **second terminal** *(remplace le chemin complet par `mongoimport` / `mongosh` si MongoDB est dans ton `PATH`)* :
 
-```powershell
+```bash
 # 2. Importer uniquement Paris (Partie 1) via mongoimport
-mongoimport --host 127.0.0.1:27017 --db noscites --collection logements --type csv --headerline --file "data\listings_Paris.csv"
+C:\Appz\01_Data\MongoDB-windows\bin\mongoimport.exe --host 127.0.0.1:27017 --db noscites --collection logements --type csv --headerline --file data/listings_Paris.csv
 
 # 3. Ouvrir le shell mongosh pour les contrôles et requêtes simples
 mongosh "mongodb://127.0.0.1:27017/noscites"
@@ -392,12 +392,13 @@ db.logements.distinct("host_id", { host_is_superhost: { $in: ["t", true] } }).le
 
 ### D. Partie 2.2 — Analyse Statistique en Mémoire avec PyMongo & Polars
 
-```powershell
+```bash
 # Mode automatique : interroge MongoDB si disponible, sinon lit data/listings_Paris.csv
 python 01_analyse_polars_paris.py
 
-# Forcer une source précise :
-python 01_analyse_polars_paris.py --source mongo
+# Forcer une source ou un mode de connexion précis :
+python 01_analyse_polars_paris.py --source mongo --mode SOLO
+python 01_analyse_polars_paris.py --source mongo --mode REPLICASET
 python 01_analyse_polars_paris.py --source csv
 ```
 
@@ -405,13 +406,12 @@ python 01_analyse_polars_paris.py --source csv
 
 ### E. Partie 3.1 & 3.2 — Mutualisation Paris + Lyon, ReplicaSet `rs0` & Failover
 
-```powershell
+```bash
 # 1. Démarrer les 3 instances (27018, 27019, 30000) dans servers/ et initialiser le quorum rs0
 python 03_replicaset_initialisation_quorum.py
 
 # 2. Importer et unifier Paris (95 885) + Lyon (9 973) sur le ReplicaSet
-$env:NOSCITES_MODE = "REPLICASET"
-python 02_mutualisation_import_paris_lyon.py
+python 02_mutualisation_import_paris_lyon.py --mode REPLICASET
 
 # 3. Tester l'écriture PRIMARY -> lecture SECONDARY (oplog.rs) puis simuler la panne du nœud 27018
 python 04_replicaset_test_replication_failover.py
@@ -419,7 +419,7 @@ python 04_replicaset_test_replication_failover.py
 
 **Vérification manuelle dans `mongosh` après basculement sur Lyon (`27019`) :**
 
-```powershell
+```bash
 mongosh "mongodb://127.0.0.1:27019/?directConnection=true"
 ```
 
@@ -429,23 +429,22 @@ rs.status()                                           // 27018 hors ligne, 27019
 db.getSiblingDB("local").oplog.rs.countDocuments()    // Vérifie le journal des opérations répliquées
 ```
 
-*(Pour arrêter proprement les instances MongoDB de ce test avant le Sharding :)*
+*(Pour arrêter proprement les instances du ReplicaSet avant de passer au Sharding :)*
 
-```powershell
-Get-Process mongod -ErrorAction SilentlyContinue | Stop-Process -Force
+```bash
+python 03_replicaset_initialisation_quorum.py --stop
 ```
 
 ---
 
 ### F. Partie 3.3 — Sharding Géographique par Zone (`mongos` + `ZONE_PARIS` / `ZONE_LYON`)
 
-```powershell
+```bash
 # 1. Déployer Config Server (27019), Shard Paris (27031), Shard Lyon (27032) et mongos (27017)
 python 05_sharding_geographique_zones.py
 
 # 2. Charger les 105 858 documents à travers le routeur mongos (port 27017)
-$env:NOSCITES_MODE = "SOLO"
-python 02_mutualisation_import_paris_lyon.py
+python 02_mutualisation_import_paris_lyon.py --mode SOLO
 
 # 3. Vérifier l'état des shards et le routage ciblé dans mongosh
 mongosh "mongodb://127.0.0.1:27017/noscites"
@@ -458,10 +457,10 @@ sh.status()   // Vérifie shParis (ZONE_PARIS), shLyon (ZONE_LYON) et les plages
 db.logements.find({ ville: "Lyon" }).explain("executionStats")
 ```
 
-*(Pour arrêter le cluster de sharding en fin de démonstration :)*
+*(Pour arrêter proprement le cluster de sharding en fin de démonstration :)*
 
-```powershell
-Get-Process mongos, mongod -ErrorAction SilentlyContinue | Stop-Process -Force
+```bash
+python 05_sharding_geographique_zones.py --stop
 ```
 
 ---

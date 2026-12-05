@@ -18,7 +18,7 @@ from pymongo import MongoClient
 ROOT_DIR = Path(__file__).resolve().parent
 DATA_DIR = ROOT_DIR / "data"
 
-MODE = os.getenv("NOSCITES_MODE", "SOLO").upper()
+DEFAULT_MODE = os.getenv("NOSCITES_MODE", "SOLO").upper()
 URIS = {
     "SOLO": "mongodb://127.0.0.1:27017/",
     "REPLICASET": "mongodb://127.0.0.1:27018,127.0.0.1:27019/?replicaSet=rs0",
@@ -38,12 +38,12 @@ COLONNES_UTILES = [
 ]
 
 
-def charger_depuis_mongodb() -> pl.DataFrame | None:
+def charger_depuis_mongodb(mode: str) -> pl.DataFrame | None:
     """Extrait les 10 colonnes utiles de Paris via PyMongo si MongoDB est actif."""
-    if MODE not in URIS:
+    if mode not in URIS:
         return None
     try:
-        client = MongoClient(URIS[MODE], serverSelectionTimeoutMS=2500)
+        client = MongoClient(URIS[mode], serverSelectionTimeoutMS=2500)
         client.admin.command("ping")
         col = client["noscites"]["logements"]
         filtre = {"$or": [{"ville": "Paris"}, {"ville": {"$exists": False}}]}
@@ -51,7 +51,7 @@ def charger_depuis_mongodb() -> pl.DataFrame | None:
         docs = list(col.find(filtre, projection))
         if not docs:
             return None
-        print(f"✓ Données extraites depuis MongoDB [{MODE}] ({len(docs)} documents).")
+        print(f"✓ Données extraites depuis MongoDB [{mode}] ({len(docs)} documents).")
         return pl.DataFrame(docs, infer_schema_length=None)
     except Exception:
         return None
@@ -192,14 +192,20 @@ def main() -> None:
         default="auto",
         help="Source des données (auto = MongoDB puis CSV si indisponible).",
     )
+    parser.add_argument(
+        "--mode",
+        choices=["SOLO", "REPLICASET"],
+        default=DEFAULT_MODE if DEFAULT_MODE in URIS else "SOLO",
+        help="Mode de connexion MongoDB (SOLO = 27017, REPLICASET = rs0).",
+    )
     args = parser.parse_args()
 
     df_brut = None
     if args.source in ("auto", "mongo"):
-        df_brut = charger_depuis_mongodb()
+        df_brut = charger_depuis_mongodb(args.mode)
         if df_brut is None and args.source == "mongo":
             raise RuntimeError(
-                f"Impossible de lire noscites.logements depuis MongoDB [{MODE}]."
+                f"Impossible de lire noscites.logements depuis MongoDB [{args.mode}]."
             )
 
     if df_brut is None:
