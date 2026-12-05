@@ -1,0 +1,29 @@
+# Environnement & caches Python
+.venv/
+__pycache__/
+*.py[cod]
+.env
+*.log
+
+# Documents internes (sujet & soutenance)
+docs/
+
+# Données brutes (> 100 Mo, téléchargeables via les liens du README)
+data/*.csv
+data/*.xlsx
+
+# Instances, données et journaux locaux MongoDB (régénérés par les scripts 03 et 05)
+servers/
+
+# Build & système
+node_modules/
+dist/
+build/
+.DS_Store
+Thumbs.db
+# Exclusions système et caches automatiques GodiForge
+AppData/
+*.pyc
+Desktop/
+Temp/
+Logs/
